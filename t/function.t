@@ -168,7 +168,10 @@ subtest 'a malformed reply retires the worker' => sub {
     for my $reply (['unknown', 'unexpected', 'bogus'], ['retire', 'oops', 'error'],
                    ['retire', 'oops', 'init', 1], ['retire', {}, 'init'],
                    ['fail', '0'], ['fail'], [], 'invalid') {
-        my $fn = Future::IO::Function->new(max_workers => 1, code => sub { 'ok' });
+        # A replacement could already be idle by the time await returns.
+        my $fn = Future::IO::Function->new(
+            min_workers => 0, max_workers => 1, code => sub { 'ok' },
+        );
         no warnings 'redefine';
         local *Future::IO::Function::_Worker::runloop = sub {
             my ($code, $in, $out) = @_;
