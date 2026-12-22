@@ -31,8 +31,11 @@ A `Future::IO::Function` runs a Perl function in a pool of child
 processes. Use it for work that would otherwise hold up the event
 loop, such as a long calculation or a call to a blocking library.
 
-Create the Function once. Each ["call"](#call) returns a new [Future](https://metacpan.org/pod/Future) for
-one invocation. In the ["SYNOPSIS"](#synopsis), `$size` represents the operation
+For a single invocation, ["call\_once"](#call_once) runs the function in a fresh child
+and collects it before returning the result.
+
+For repeated work, create the Function once. Each ["call"](#call) returns a new
+[Future](https://metacpan.org/pod/Future) for one invocation. In the ["SYNOPSIS"](#synopsis), `$size` represents the operation
 of finding a file's size. You can ask it about several files before
 waiting for any of the answers.
 
@@ -242,6 +245,35 @@ Checks the ["PARAMETERS"](#parameters) and throws on invalid input. Construction
 needs no event loop and starts no workers. The first successfully
 encoded call starts the pool. Use ["start"](#start) to launch the minimum
 in advance.
+
+## call\_once
+
+    my $bytes = await Future::IO::Function->call_once(
+        code => sub {
+            my ($path) = @_;
+            my @stat = stat $path or die "stat $path: $!\n";
+            return $stat[7];
+        },
+        args => [$^X],
+    );
+
+This class method creates a private pool for one call and starts
+["stop"](#stop) immediately. The returned Future delivers the result list or
+failure after the worker has been collected. If cleanup fails, the
+Future reports that failure. If the call also failed, the pool warns
+with the original error.
+
+`args` defaults to `[]` when omitted. The other options go to ["new"](#new)
+with `max_workers` fixed at one. You can supply `code` or a named
+function with `module` and `func`. Invalid arguments throw in the
+caller. Keep the returned Future or await it directly.
+
+Cancelling the Future stops waiting. The job and child cleanup continue
+while the event loop runs. An abandoned failure produces a warning.
+If shutdown must wait for the work, keep the original Future and await it.
+
+Each `call_once` starts its own worker. For repeated or concurrent work,
+use one pool and ["call"](#call) to reuse workers and bound concurrency.
 
 ## call
 

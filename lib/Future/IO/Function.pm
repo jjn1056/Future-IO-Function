@@ -137,6 +137,33 @@ sub new {
     }, $class;
 }
 
+sub call_once {
+    my $class = shift;
+    croak 'Expected call_once to return a Future' unless defined wantarray;
+    croak 'Expected option pairs' if @_ % 2;
+    my %params = @_;
+    my $args = exists $params{args} ? delete $params{args} : [];
+    my $pool = $class->new(%params, max_workers => 1);
+    my $call = $pool->call(args => $args);
+
+    # stop drains the call. Give the caller a separate observer so cancelling
+    # it cannot interrupt collection or hide a late failure.
+    my $stop = $pool->stop;
+    my $result = $stop->new;
+    $stop->on_ready(sub {
+        my ($cleanup) = @_;
+        warn 'Worker call also failed: ' . $call->failure . "\n"
+            if $cleanup->is_failed && $call->is_failed;
+        my $outcome = $cleanup->is_failed ? $cleanup : $call;
+        if ($result->is_cancelled) {
+            warn 'Abandoned worker call failed: ' . $outcome->failure . "\n" if $outcome->is_failed;
+            return;
+        }
+        $outcome->on_ready($result);
+    });
+    return $result;
+}
+
 # Cache one backend per active pool. Construction and configuration can
 # run before the application selects a Future::IO implementation.
 sub _new_future {
@@ -1069,8 +1096,11 @@ A C<Future::IO::Function> runs a Perl function in a pool of child
 processes. Use it for work that would otherwise hold up the event
 loop, such as a long calculation or a call to a blocking library.
 
-Create the Function once. Each L</call> returns a new L<Future> for
-one invocation. In the L</SYNOPSIS>, C<$size> represents the operation
+For a single invocation, L</call_once> runs the function in a fresh child
+and collects it before returning the result.
+
+For repeated work, create the Function once. Each L</call> returns a new
+L<Future> for one invocation. In the L</SYNOPSIS>, C<$size> represents the operation
 of finding a file's size. You can ask it about several files before
 waiting for any of the answers.
 
@@ -1280,6 +1310,35 @@ Checks the L</PARAMETERS> and throws on invalid input. Construction
 needs no event loop and starts no workers. The first successfully
 encoded call starts the pool. Use L</start> to launch the minimum
 in advance.
+
+=head2 call_once
+
+    my $bytes = await Future::IO::Function->call_once(
+        code => sub {
+            my ($path) = @_;
+            my @stat = stat $path or die "stat $path: $!\n";
+            return $stat[7];
+        },
+        args => [$^X],
+    );
+
+This class method creates a private pool for one call and starts
+L</stop> immediately. The returned Future delivers the result list or
+failure after the worker has been collected. If cleanup fails, the
+Future reports that failure. If the call also failed, the pool warns
+with the original error.
+
+C<args> defaults to C<[]> when omitted. The other options go to L</new>
+with C<max_workers> fixed at one. You can supply C<code> or a named
+function with C<module> and C<func>. Invalid arguments throw in the
+caller. Keep the returned Future or await it directly.
+
+Cancelling the Future stops waiting. The job and child cleanup continue
+while the event loop runs. An abandoned failure produces a warning.
+If shutdown must wait for the work, keep the original Future and await it.
+
+Each C<call_once> starts its own worker. For repeated or concurrent work,
+use one pool and L</call> to reuse workers and bound concurrency.
 
 =head2 call
 
