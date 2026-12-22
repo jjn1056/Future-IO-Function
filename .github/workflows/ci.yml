@@ -1,0 +1,169 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Build the matching Routine once until it is available on CPAN.
+  routine:
+    name: Build Future-IO-Routine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: jjn1056/Future-IO-Routine
+          ref: 07fe4cc1ccee78ab22fe3313a09de3ada516d854
+          persist-credentials: false
+      - uses: shogo82148/actions-setup-perl@v1
+        with:
+          perl-version: '5.42'
+      - run: |
+          cpanm --notest --with-develop --installdeps .
+          dzil build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: routine
+          path: Future-IO-Routine-*.tar.gz
+          if-no-files-found: error
+
+  test:
+    needs: routine
+    name: ${{ matrix.backend }} on ${{ matrix.os }} with Perl ${{ matrix.perl }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        perl: ['5.40', '5.42']
+        backend: [IOAsync, UV]
+        include:
+          - os: ubuntu-latest
+            perl: '5.26'
+            backend: UV
+          - os: ubuntu-latest
+            perl: '5.40'
+            backend: AnyEvent
+          - os: macos-latest
+            perl: '5.40'
+            backend: KQueue
+    env:
+      FIO_TEST_BACKEND: ${{ matrix.backend }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: routine
+          path: ${{ runner.temp }}/routine
+      - uses: shogo82148/actions-setup-perl@v1
+        with:
+          perl-version: ${{ matrix.perl }}
+      - name: Install the selected backend
+        run: |
+          cpanm --notest "$RUNNER_TEMP"/routine/Future-IO-Routine-*.tar.gz
+          cpanm --notest --installdeps .
+          cpanm --notest Future::XS
+          case "$FIO_TEST_BACKEND" in
+            UV)
+              if [[ "$RUNNER_OS" == macOS ]]; then
+                brew list --versions libuv || brew install libuv
+                export PKG_CONFIG_PATH="$(brew --prefix libuv)/lib/pkgconfig"
+              else
+                sudo apt-get install -y libuv1-dev
+              fi
+              cpanm --notest Future::IO::Impl::UV
+              ;;
+            IOAsync) cpanm --notest IO::Async ;;
+            AnyEvent) cpanm --notest Future::IO::Impl::AnyEvent@0.03 ;;
+            KQueue) cpanm --notest Future::IO::Impl::KQueue@0.03 ;;
+            *) exit 1 ;;
+          esac
+      - name: Exercise Storable and Sereal with both Future implementations
+        run: |
+          for codec in Storable Sereal; do
+            if [[ "$codec" == Sereal ]]; then
+              cpanm --notest Sereal::Encoder Sereal::Decoder
+            fi
+            perl -Ilib -MFuture::IO::Function -e '
+              my $actual = Future::IO::Function->new(code => sub {})->codec;
+              die "Expected $ARGV[0], selected $actual" unless $actual eq $ARGV[0];
+            ' "$codec"
+            for impl in PP XS; do
+              echo "Testing $codec with Future::$impl"
+              if [[ "$impl" == PP ]]; then export PERL_FUTURE_NO_XS=1; else export PERL_FUTURE_NO_XS=0; fi
+              perl -MFuture -e 'die "Unexpected @Future::ISA" unless Future->isa("Future::$ARGV[0]")' "$impl"
+              if [[ "$FIO_TEST_BACKEND" == UV ]]; then
+                PERL5LIB="t/lib:$PERL5LIB" PERL5OPT=-MNoIOAsync prove -lr t
+              else
+                prove -lr t
+              fi
+            done
+          done
+      - name: Run the fork and spawn examples
+        if: matrix.perl != '5.26'
+        run: |
+          cpanm --notest DBI DBD::SQLite
+          PERL_FUTURE_IO_IMPL="$FIO_TEST_BACKEND" perl -Ilib examples/ledger.pl
+          PERL_FUTURE_IO_IMPL="$FIO_TEST_BACKEND" perl -Ilib examples/totals.pl
+
+  uv-archive:
+    needs: routine
+    name: Install and test the archive without IO::Async
+    runs-on: ubuntu-latest
+    env:
+      FIO_TEST_BACKEND: UV
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: routine
+          path: ${{ runner.temp }}/routine
+      - uses: shogo82148/actions-setup-perl@v1
+        with:
+          perl-version: '5.42'
+      - name: Keep the build tools outside the test installation
+        run: |
+          tools="$RUNNER_TEMP/tools"
+          cpanm -L "$tools" --notest "$RUNNER_TEMP"/routine/Future-IO-Routine-*.tar.gz
+          cpanm -L "$tools" --notest --with-develop --installdeps .
+          PERL5LIB="$tools/lib/perl5" perl "$tools/bin/dzil" build
+          git diff --exit-code -- README.md
+      - name: Install UV and the local archive
+        run: |
+          sudo apt-get install -y libuv1-dev
+          cpanm --notest Future::IO::Impl::UV Future::XS
+          check_absent() {
+            perl -e '
+              for (grep { !ref } @INC) {
+                die "IO::Async installed under $_" if -e "$_/IO/Async.pm" || -d "$_/IO/Async";
+              }
+            '
+          }
+          check_absent
+          cpanm "$RUNNER_TEMP"/routine/Future-IO-Routine-*.tar.gz
+          cpanm ./Future-IO-Function-*.tar.gz
+          check_absent
+      - name: Guard the installed suite against optional IO::Async loads
+        run: |
+          mkdir "$RUNNER_TEMP/unpack"
+          tar -xzf Future-IO-Function-*.tar.gz -C "$RUNNER_TEMP/unpack"
+          cd "$RUNNER_TEMP"/unpack/Future-IO-Function-*/
+          export PERL5LIB=t/lib PERL5OPT=-MNoIOAsync
+          perl -MFuture::IO::Function -e '
+            my @local = ($ENV{GITHUB_WORKSPACE}, "$ENV{RUNNER_TEMP}/tools", "$ENV{RUNNER_TEMP}/unpack");
+            for my $file (qw(Future/IO/Function.pm Future/IO/Routine.pm Future/IO/Channel.pm)) {
+              my $path = $INC{$file} or die "Missing $file";
+              die "Loaded local source $path" if $path !~ m{^/} || grep { index($path, "$_/") == 0 } @local;
+              print "$path\n";
+            }
+          '
+          for impl in PP XS; do
+            if [[ "$impl" == PP ]]; then export PERL_FUTURE_NO_XS=1; else export PERL_FUTURE_NO_XS=0; fi
+            perl -MFuture -e 'die "Unexpected @Future::ISA" unless Future->isa("Future::$ARGV[0]")' "$impl"
+            prove -r t
+          done

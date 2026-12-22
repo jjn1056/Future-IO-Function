@@ -1,0 +1,36 @@
+# Revision history for Future-IO-Function
+
+0.002000 - Unreleased
+
+  - License the entire distribution under the same terms as Perl 5.
+  - Require Perl 5.26 and Future::Selector 0.05. One selector per pool
+    watches assigned calls and worker cleanup while work is pending.
+  - Start a minimum number of workers, retire surplus idle workers and
+    optionally retire a worker when its function throws. The defaults
+    are 1 through 8 workers as in IO::Async::Function.
+  - Run init_code or init_func once when each worker starts, even if
+    no request arrives. Report failure on the first assigned call.
+  - Port the IO-Async 0.805 call API and worker channel wiring. Use
+    call(args => \@args, priority => 10). Support on_result and paired
+    on_return and on_error. Chomp plain exceptions as upstream does.
+  - Resize a running pool with configure. Drain earlier calls and
+    collect their workers before switching code or finishing a restart.
+  - Run named functions with fork or spawn and support env and chdir
+    setup for fork. Requires Future-IO-Routine 0.002000.
+  - Optionally limit waiting calls with max_pending. Check pending or
+    wait for space with when_writable. The default queue remains unlimited.
+  - Snapshot arguments when calls are submitted. Prefer Sereal when both
+    modules are available and fall back to Storable.
+  - Return lists and failures through Futures. Drain accepted work and
+    reap workers on shutdown.
+  - Delegate process launch and reaping to Routine and message encoding
+    to Channel. Applications choose the Future::IO backend.
+  - Workers close unrelated inherited descriptors. Pass live handles
+    in keep_fds to retain them. Requests and replies default to a
+    16 MiB encoded limit. Increase max_frame_size for larger messages.
+  - Remove cancelled calls from the queue. After assignment cancellation
+    leaves the worker in charge. Warn if an abandoned call fails.
+  - Deliver a complete reply even if the worker then exits abnormally.
+    Report cleanup failures on stop after accounting for all workers.
+  - Preserve submission order during serialization hooks and reserve
+    capacity through cleanup when a registered worker fails to start.
