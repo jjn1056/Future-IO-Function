@@ -1615,7 +1615,15 @@ F<examples/ledger.pl> uses L<DBI> and L<DBD::SQLite> to demonstrate a
 connection owned by one worker. A duplicate ticket rolls back and the
 next sale commits on the same connection.
 
-Set C<PERL_FUTURE_IO_IMPL> to try a particular backend first.
+F<examples/job-server.pl> runs L<Conduit> and two Functions on UV.
+One POST queues both calculations. GET shows the clock ticking and
+the results arriving. See the script for the C<curl> commands.
+
+    cpanm Conduit Future::IO::Impl::UV
+    perl -Ilib examples/job-server.pl
+
+For the totals and ledger examples, set C<PERL_FUTURE_IO_IMPL> to try
+a particular backend first.
 
     PERL_FUTURE_IO_IMPL=UV perl -Ilib examples/totals.pl
 

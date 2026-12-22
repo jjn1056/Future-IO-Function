@@ -573,7 +573,15 @@ space before submitting the last batch.
 connection owned by one worker. A duplicate ticket rolls back and the
 next sale commits on the same connection.
 
-Set `PERL_FUTURE_IO_IMPL` to try a particular backend first.
+`examples/job-server.pl` runs [Conduit](https://metacpan.org/pod/Conduit) and two Functions on UV.
+One POST queues both calculations. GET shows the clock ticking and
+the results arriving. See the script for the `curl` commands.
+
+    cpanm Conduit Future::IO::Impl::UV
+    perl -Ilib examples/job-server.pl
+
+For the totals and ledger examples, set `PERL_FUTURE_IO_IMPL` to try
+a particular backend first.
 
     PERL_FUTURE_IO_IMPL=UV perl -Ilib examples/totals.pl
 

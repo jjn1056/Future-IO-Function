@@ -110,6 +110,11 @@ jobs:
           cpanm --notest DBI DBD::SQLite
           PERL_FUTURE_IO_IMPL="$FIO_TEST_BACKEND" perl -Ilib examples/ledger.pl
           PERL_FUTURE_IO_IMPL="$FIO_TEST_BACKEND" perl -Ilib examples/totals.pl
+      - name: Serve HTTP while two worker queues are busy
+        if: matrix.os == 'ubuntu-latest' && matrix.backend == 'UV' && matrix.perl == '5.40'
+        run: |
+          cpanm --notest Conduit
+          prove -lv xt/job-server.t
 
   uv-archive:
     needs: routine
@@ -128,6 +133,7 @@ jobs:
           perl-version: '5.42'
       - name: Keep the build tools outside the test installation
         run: |
+          sudo apt-get install -y libuv1-dev
           tools="$RUNNER_TEMP/tools"
           cpanm -L "$tools" --notest "$RUNNER_TEMP"/routine/Future-IO-Routine-*.tar.gz
           cpanm -L "$tools" --notest --with-develop --installdeps .
@@ -135,7 +141,6 @@ jobs:
           git diff --exit-code -- README.md
       - name: Install UV and the local archive
         run: |
-          sudo apt-get install -y libuv1-dev
           cpanm --notest Future::IO::Impl::UV Future::XS
           check_absent() {
             perl -e '

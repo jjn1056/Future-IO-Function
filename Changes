@@ -2,6 +2,8 @@
 
 0.002000 - Unreleased
 
+  - Add a Conduit example that serves HTTP and runs a timer while two
+    independent Function pools handle queued jobs.
   - License the entire distribution under the same terms as Perl 5.
   - Require Perl 5.26 and Future::Selector 0.05. One selector per pool
     watches assigned calls and worker cleanup while work is pending.

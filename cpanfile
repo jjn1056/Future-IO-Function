@@ -31,7 +31,12 @@ on 'develop' => sub {
     requires 'Dist::Zilla::Plugin::Prereqs::FromCPANfile';
     requires 'Dist::Zilla::Plugin::PkgVersion';
     requires 'Dist::Zilla::Plugin::ReadmeAnyFromPod';
-    # examples/ledger.pl and author checks under xt/
+    # Example scripts and author checks under xt/
+    requires 'Conduit', '0.03';
+    requires 'HTTP::Response';
+    requires 'HTTP::Tiny';
+    requires 'Future::IO::Impl::UV';
+    requires 'Time::HiRes';
     requires 'Archive::Tar';
     requires 'Future::IO::Impl::IOAsync';
     requires 'IO::Async::Channel', '0.805';

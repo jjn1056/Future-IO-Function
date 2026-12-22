@@ -31,7 +31,7 @@ for my $dist (qw(Routine Function)) {
         ok $terms =~ /GNU GENERAL PUBLIC LICENSE/, 'includes the GPL';
         ok $terms =~ /The Perl Artistic License/, 'includes the Artistic License';
 
-        my @examples = $dist eq 'Function' ? qw(ledger totals) : qw(echo progress sqlite pipeline);
+        my @examples = $dist eq 'Function' ? qw(job-server ledger totals) : qw(echo progress sqlite pipeline);
         ok $listed{"examples/$_.pl"}, "includes $_ example" for @examples;
         my @modules = $dist eq 'Function'
             ? qw(Function Function/_Worker)
@@ -51,7 +51,7 @@ for my $dist (qw(Routine Function)) {
         for my $phase (qw(configure build runtime test)) {
             for my $module (sort keys %{$prereqs->{$phase}{requires} // {}}) {
                 push @required_drivers, "$phase $module"
-                    if $module =~ /\A(?:Future::IO::Impl|IO::Async|UV|AnyEvent|IO::KQueue|MCE|PAGI|DBI|DBD)(?:::|\z)/;
+                    if $module =~ /\A(?:Future::IO::Impl|IO::Async|UV|AnyEvent|IO::KQueue|MCE|PAGI|DBI|DBD|Conduit)(?:::|\z)/;
             }
         }
         is \@required_drivers, [], 'no imposed backend, framework or database';
